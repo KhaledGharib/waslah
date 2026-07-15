@@ -1,0 +1,240 @@
+@import "tailwindcss";
+
+/*
+  Waslah design system — "control room at night, wiring a business system."
+  Deep teal-ink base, a persimmon signal accent for actions, mint for the
+  connected/done state. Type: Zain (display) + Cairo (body) + IBM Plex Mono
+  (version tags & data). Deliberately not the cream-serif or acid-green defaults.
+*/
+
+@theme {
+  --color-ink: #0a2027;
+  --color-ink-2: #0f2a32;
+  --color-surface: #123540;
+  --color-line: #1c3a42;
+  --color-line-2: #26505a;
+  --color-signal: #f26b4e;
+  --color-signal-dim: #c8492f;
+  --color-mint: #6fd6b6;
+  --color-paper: #f4f0e8;
+  --color-muted: #93aeb0;
+
+  --font-display: var(--font-zain), system-ui, sans-serif;
+  --font-body: var(--font-cairo), system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+
+  --radius-card: 14px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background: var(--color-ink);
+  color: var(--color-paper);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+  margin: 0;
+}
+
+/* Ambient grid: faint "wiring board" texture behind the whole app. */
+.board-bg {
+  background-image:
+    radial-gradient(circle at 50% 0%, rgba(111, 214, 182, 0.06), transparent 55%),
+    linear-gradient(rgba(38, 80, 90, 0.16) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(38, 80, 90, 0.16) 1px, transparent 1px);
+  background-size: 100% 100%, 44px 44px, 44px 44px;
+}
+
+.display {
+  font-family: var(--font-display);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.01em;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+/* Eyebrow label — the small routed tag above headings. Arabic is cursive, so
+   no letter-spacing/uppercase (they break letter-joining and do nothing here). */
+.eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--color-mint);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.7rem 1.35rem;
+  border-radius: 999px;
+  font-family: var(--font-body);
+  font-weight: 600;
+  font-size: 0.95rem;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+  text-decoration: none;
+}
+.btn:active {
+  transform: translateY(1px);
+}
+.btn-signal {
+  background: var(--color-signal);
+  color: #2a0f08;
+}
+.btn-signal:hover {
+  background: #ff7a5c;
+}
+.btn-ghost {
+  background: transparent;
+  color: var(--color-paper);
+  border-color: var(--color-line-2);
+}
+.btn-ghost:hover {
+  border-color: var(--color-mint);
+  color: var(--color-mint);
+}
+
+.card {
+  background: var(--color-ink-2);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+}
+
+.field {
+  width: 100%;
+  background: var(--color-ink);
+  border: 1px solid var(--color-line-2);
+  border-radius: 10px;
+  color: var(--color-paper);
+  padding: 0.7rem 0.85rem;
+  font-family: var(--font-body);
+  font-size: 0.95rem;
+}
+.field::placeholder {
+  color: #5c7378;
+}
+.field:focus {
+  outline: none;
+  border-color: var(--color-mint);
+  box-shadow: 0 0 0 3px rgba(111, 214, 182, 0.15);
+}
+
+label {
+  display: block;
+  font-size: 0.9rem;
+  margin-bottom: 0.4rem;
+  color: #c7d6d7;
+}
+
+a {
+  color: var(--color-mint);
+}
+
+/* The pulse that travels the hero wires — the page's signature motion. */
+@keyframes flow {
+  to {
+    stroke-dashoffset: -240;
+  }
+}
+.wire-flow {
+  stroke-dasharray: 6 14;
+  animation: flow 3.2s linear infinite;
+}
+@keyframes blink {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+.node-live {
+  animation: blink 2.4s ease-in-out infinite;
+}
+
+/* Tokens dispatched from وصلة out along each wire. Each token's route is set
+   per-element via `offset-path: path(...)` matching its wire. */
+@keyframes travel {
+  0% {
+    offset-distance: 0%;
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    offset-distance: 100%;
+    opacity: 0;
+  }
+}
+.travel {
+  offset-rotate: 0deg;
+  animation: travel 3.2s ease-in-out infinite;
+}
+
+/* وصلة hub pulse — a ring pinging outward + the glow breathing. */
+@keyframes hub-ping {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  70% {
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.75);
+    opacity: 0;
+  }
+}
+.hub-ping {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: hub-ping 3.2s ease-out infinite;
+}
+@keyframes hub-glow {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+.hub-glow {
+  animation: hub-glow 3.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .wire-flow,
+  .node-live,
+  .travel,
+  .hub-ping,
+  .hub-glow {
+    animation: none;
+  }
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-mint);
+  outline-offset: 2px;
+}

@@ -1,0 +1,62 @@
+// Waslah data model.
+// Dev uses SQLite; switch `provider` to "postgresql" for production (DATABASE_URL handles the rest).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  name         String?
+  passwordHash String
+  createdAt    DateTime  @default(now())
+  projects     Project[]
+}
+
+model Project {
+  id           String          @id @default(cuid())
+  userId       String
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name         String
+  status       String          @default("draft") // draft | connected | planned | in_progress | done
+  odooVersion  String?
+  selectedApps String          @default("[]") // JSON array of app keys
+  answers      String          @default("{}") // JSON map of questionId -> answer
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  connection   OdooConnection?
+  plan         Plan?
+}
+
+// Credentials are stored encrypted (AES-256-GCM). The plaintext password is never
+// persisted and never written to logs; it is decrypted in memory only at connect time.
+model OdooConnection {
+  id              String   @id @default(cuid())
+  projectId       String   @unique
+  project         Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  url             String
+  database        String
+  username        String
+  encPassword     String // ciphertext (base64)
+  iv              String // base64
+  authTag         String // base64
+  verified        Boolean  @default(false)
+  detectedVersion String?
+  createdAt       DateTime @default(now())
+}
+
+model Plan {
+  id        String   @id @default(cuid())
+  projectId String   @unique
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  summary   String
+  tasks     String   @default("[]") // JSON array of { id, app, title, detail, done }
+  source    String   @default("ai") // ai | fallback
+  createdAt DateTime @default(now())
+}
