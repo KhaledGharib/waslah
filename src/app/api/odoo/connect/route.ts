@@ -3,7 +3,7 @@ import { z } from "zod";
 import { auth } from "@/auth";
 import { db } from "@/lib/db";
 import { seal } from "@/lib/crypto";
-import { listDatabases, verifyConnection } from "@/lib/odoo";
+import { listDatabases, listInstalledModules, reviewCompany, verifyConnection, type CompanyReview } from "@/lib/odoo";
 
 const schema = z.object({
   projectId: z.string(),
@@ -53,6 +53,24 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: result.error }, { status: 200 });
   }
 
+  // Let the AI start from the live instance: snapshot installed modules and review
+  // the existing company setup. Both are best-effort — neither blocks the connection.
+  let installedModules: string[] = [];
+  let review: CompanyReview = { companyName: null, country: null, vat: false, companyCount: 1 };
+  if (result.uid) {
+    const creds = { url: parsed.data.url, database, username: parsed.data.username, password: parsed.data.password };
+    try {
+      installedModules = await listInstalledModules(creds, result.uid);
+    } catch {
+      installedModules = [];
+    }
+    try {
+      review = await reviewCompany(creds, result.uid);
+    } catch {
+      // leave defaults
+    }
+  }
+
   // Encrypt the password before it touches the database. Plaintext is never stored.
   const sealed = seal(parsed.data.password);
 
@@ -81,9 +99,23 @@ export async function POST(req: Request) {
     },
   });
 
+  // Projects are created with a placeholder name; once connected, name them after
+  // the Odoo database so the user never has to type it.
+  const autoName = project.name === "تنفيذ جديد" ? database : null;
+
   await db.project.update({
     where: { id: project.id },
-    data: { status: "connected", odooVersion: result.serverVersion },
+    data: {
+      status: "connected",
+      odooVersion: result.serverVersion,
+      installedModules: JSON.stringify(installedModules),
+      ...(autoName ? { name: autoName } : {}),
+      // Auto-detected from the live DB.
+      companyName: review.companyName,
+      country: review.country,
+      vatRegistered: review.vat,
+      multiCompany: review.companyCount > 1,
+    },
   });
 
   return NextResponse.json({ ok: true, version: result.serverVersion, database });

@@ -147,6 +147,33 @@ export async function executeKw<T>(
   );
 }
 
+export type CompanyReview = {
+  companyName: string | null;
+  country: string | null; // display name, e.g. "Saudi Arabia"
+  vat: boolean; // whether a tax/VAT number is set on the main company
+  companyCount: number; // >1 means multi-company
+};
+
+// Review the instance's company setup so the AI starts from what's already there
+// instead of asking the user to re-key it. Reads res.company directly.
+export async function reviewCompany(creds: OdooCredentials, uid: number): Promise<CompanyReview> {
+  const rows = await executeKw<Array<{ name?: string; vat?: string | false; country_id?: [number, string] | false }>>(
+    creds,
+    uid,
+    "res.company",
+    "search_read",
+    [[]],
+    { fields: ["name", "vat", "country_id"], limit: 20 }
+  );
+  const main = rows[0];
+  return {
+    companyName: main?.name ?? null,
+    country: Array.isArray(main?.country_id) ? main!.country_id[1] : null,
+    vat: !!main?.vat,
+    companyCount: rows.length,
+  };
+}
+
 // Read installed modules so plans can be grounded in what's actually on the instance.
 export async function listInstalledModules(creds: OdooCredentials, uid: number): Promise<string[]> {
   const rows = await executeKw<Array<{ name: string }>>(
@@ -176,6 +203,24 @@ export async function modelExists(
     [["model", "=", model]],
   ]);
   return count > 0;
+}
+
+// The set of field names that actually exist on a model on THIS instance. Used to
+// drop AI-invented fields before a write, so Odoo never throws "Invalid field".
+export async function getModelFields(
+  creds: OdooCredentials,
+  uid: number,
+  model: string
+): Promise<Set<string>> {
+  const res = await executeKw<Record<string, unknown>>(
+    creds,
+    uid,
+    model,
+    "fields_get",
+    [],
+    { attributes: ["type"] }
+  );
+  return new Set(Object.keys(res));
 }
 
 // Count records matching a domain — the basis of our idempotency check.
@@ -208,6 +253,34 @@ export async function createRecord(
   values: Record<string, unknown>
 ): Promise<number> {
   return executeKw<number>(creds, uid, model, "create", [values]);
+}
+
+// Update every record matching a domain with the given values. Returns the number
+// of records written (0 if none matched, so the caller can report "nothing to do").
+export async function updateRecords(
+  creds: OdooCredentials,
+  uid: number,
+  model: string,
+  domain: OdooDomain,
+  values: Record<string, unknown>
+): Promise<number> {
+  const ids = await executeKw<number[]>(creds, uid, model, "search", [domain]);
+  if (ids.length === 0) return 0;
+  await executeKw<boolean>(creds, uid, model, "write", [ids, values]);
+  return ids.length;
+}
+
+// Apply an Odoo Settings screen: res.config.settings is a transient model — create a
+// record with the desired values, then call execute() to commit them. This is how
+// Odoo itself applies the toggles on every Settings page. Toggling some settings
+// installs modules, so it uses the long timeout.
+export async function applySettings(
+  creds: OdooCredentials,
+  uid: number,
+  values: Record<string, unknown>
+): Promise<void> {
+  const id = await executeKw<number>(creds, uid, "res.config.settings", "create", [values]);
+  await executeKw<unknown>(creds, uid, "res.config.settings", "execute", [[id]], {}, INSTALL_TIMEOUT);
 }
 
 // Set a system config parameter (ir.config_parameter). Idempotent by nature — Odoo

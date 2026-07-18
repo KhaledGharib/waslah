@@ -12,50 +12,40 @@ export function SignOutButton() {
   );
 }
 
+// One click: create the project (placeholder name) and jump straight into the
+// wizard. The project is renamed automatically from the Odoo company at connect.
 export function NewProjectButton() {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
-  const [name, setName] = useState("");
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
   async function create() {
-    if (!name.trim()) return;
+    if (loading) return;
     setLoading(true);
-    const res = await fetch("/api/projects", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name }),
-    });
-    setLoading(false);
-    if (res.ok) {
-      const { id } = await res.json();
-      router.push(`/projects/new?project=${id}`);
+    setError("");
+    try {
+      const res = await fetch("/api/projects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      if (res.ok) {
+        const { id } = await res.json();
+        router.push(`/projects/new?project=${id}`);
+        return; // keep the spinner up through navigation
+      }
+      setError("تعذّر إنشاء المشروع.");
+    } catch {
+      setError("تعذّر الاتصال بالخادم.");
     }
-  }
-
-  if (!open) {
-    return (
-      <button className="btn btn-signal" onClick={() => setOpen(true)}>
-        + تنفيذ جديد
-      </button>
-    );
+    setLoading(false);
   }
 
   return (
-    <div className="card flex flex-wrap items-center gap-2 p-2">
-      <input
-        autoFocus
-        className="field !w-56"
-        placeholder="اسم المشروع (مثال: عميل النخبة)"
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-        onKeyDown={(e) => e.key === "Enter" && create()}
-      />
+    <div className="flex items-center gap-3">
+      {error && <span className="text-sm text-signal">{error}</span>}
       <button className="btn btn-signal" disabled={loading} onClick={create}>
-        {loading ? "…" : "ابدأ"}
-      </button>
-      <button className="btn btn-ghost" onClick={() => setOpen(false)}>
-        إلغاء
+        {loading ? "جارٍ البدء…" : "+ تنفيذ جديد"}
       </button>
     </div>
   );

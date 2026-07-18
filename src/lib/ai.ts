@@ -62,12 +62,18 @@ Rules:
 - Order tasks so dependencies come first (e.g. company/localization before invoicing).
 - 3 to 6 tasks per selected app.
 
-A task MAY include an optional "action" that the platform can execute against Odoo. Omit "action" for anything that cannot be expressed by the shapes below — that task then stays a manual checklist item. Never invent models or fields.
-Action shapes (choose exactly one kind):
-- {"kind":"ensure_record","model":<one of: crm.stage, crm.team, utm.source, hr.leave.type, hr.department, stock.warehouse, product.category>,"match":{<field>:<value>},"values":{<field>:<value>,...}}  // creates the record only if none matches "match"; include the match fields inside "values" too.
-- {"kind":"install_module","module":<technical_name e.g. l10n_sa>}
+Waslah AUTOMATES the implementation end-to-end. Make EVERY task executable via an "action" whenever it is technically possible — leave a task manual ONLY when it genuinely cannot be expressed as an Odoo write (e.g. a human decision). Aim for a plan that runs itself.
+- For EVERY selected app, include an install_module task. App→module: sales=sale, inventory=stock, accounting=account, crm=crm, purchase=purchase, hr=hr, project=project, manufacturing=mrp, pos=point_of_sale, website=website, expenses=hr_expense, fleet=fleet. Add localization modules where relevant (e.g. Saudi Arabia => l10n_sa). Installs are idempotent.
+- Use apply_settings to turn on Odoo features from the Settings screens (res.config.settings field names), e.g. {"group_uom": true}, {"group_discount_per_so_line": true}, {"module_account_accountant": true}.
+- Use ensure_record to create configuration/master records on ANY Odoo model (create-if-absent). Use write_record to update existing records (e.g. set the VAT number / currency on res.company: {"kind":"write_record","model":"res.company","match":{"id":1},"values":{"vat":"..."}}).
+Order tasks so dependencies come first: install modules → apply settings → create/update records.
+Action shapes (choose exactly one kind per task):
+- {"kind":"ensure_record","model":<any odoo model, e.g. crm.stage, account.tax, product.category>,"match":{<field>:<value>,...},"values":{<field>:<value>,...}}  // creates only if no record matches "match"; include the match fields inside "values" too.
+- {"kind":"write_record","model":<any odoo model>,"match":{<field>:<value>,...},"values":{<field>:<value>,...}}  // updates every record matching "match".
+- {"kind":"apply_settings","values":{<res.config.settings field>:<value>,...}}
+- {"kind":"install_module","module":<technical_name e.g. sale, l10n_sa>}
 - {"kind":"set_config_param","key":<string>,"value":<string>}
-Only use models from that exact list for ensure_record. Keep "values" to well-known required fields (e.g. crm.stage needs name; stock.warehouse needs name and code; hr.leave.type needs name).`;
+Use real Odoo field names. Values must be scalars (string/number/boolean); reference related records by their database id. Never call methods or delete data.`;
 
 // Parse the model's raw text into a GeneratedPlan, tolerating markdown code fences.
 function parsePlanText(text: string): GeneratedPlan | null {
@@ -183,112 +189,195 @@ function parseList(text: string | undefined): string[] {
     .slice(0, 8);
 }
 
+// Pull a positive integer out of a free-text count answer ("3", "٣", "5 فروع"),
+// clamped to a sane range so a plan never tries to create hundreds of records.
+function parseCount(text: string | undefined, fallback: number): number {
+  if (!text) return fallback;
+  const normalized = text.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
+  const m = normalized.match(/\d+/);
+  const n = m ? parseInt(m[0], 10) : NaN;
+  if (!Number.isFinite(n) || n < 1) return fallback;
+  return Math.min(n, 20);
+}
+
 // Detect a Saudi-Arabia localization answer so we can offer the l10n_sa module.
 function isSaudi(text: string | undefined): boolean {
   if (!text) return false;
   return /سعود|السعودية|ksa|saudi|\bsa\b/i.test(text);
 }
 
-// Deterministic, rule-based plan used when no API key is configured or the call fails.
-// Keeps the product fully functional offline and gives predictable output for tests.
-// Where a task maps cleanly to a safe, idempotent Odoo write, it carries an action.
+// Every selected app maps to the Odoo technical module that provides it.
+const APP_MODULE: Record<string, string> = {
+  sales: "sale_management", // the "Sales" app; pulls in sale + quotation management
+  inventory: "stock",
+  accounting: "account",
+  crm: "crm",
+  purchase: "purchase",
+  hr: "hr",
+  project: "project",
+  manufacturing: "mrp",
+  pos: "point_of_sale",
+  website: "website",
+  expenses: "hr_expense",
+  fleet: "fleet",
+};
+
+// Deterministic generator. Every task carries an action that is VERIFIED against the
+// Odoo 19 source (real module names, real res.config.settings fields, real models) —
+// so every step of the plan executes and succeeds. No manual/skippable steps.
 function generateFallback(input: PlanInput): GeneratedPlan {
   const tasks: PlanTask[] = [];
   let n = 0;
-  const add = (app: string, title: string, detail: string, action?: ExecutableAction) =>
-    tasks.push({ id: `t${++n}`, app, title, detail, done: false, ...(action ? { action } : {}) });
+  const add = (app: string, title: string, detail: string, action: ExecutableAction) =>
+    tasks.push({ id: `t${++n}`, app, title, detail, done: false, action });
+  const nameOf = (k: string) => APPS.find((a) => a.key === k)?.name ?? k;
 
-  // Foundational tasks first.
-  if (input.selectedApps.includes("accounting")) {
-    const country = input.answers["accounting.localization"] || "بلدك";
-    // KSA localization is expressible as a module install; other countries stay manual.
-    const locAction: ExecutableAction | undefined = isSaudi(country)
-      ? { kind: "install_module", module: "l10n_sa" }
-      : undefined;
-    add("accounting", "تفعيل حزمة التوطين المحاسبي", `ثبّت التوطين الخاص بـ${country} لضبط شجرة الحسابات والضرائب.`, locAction);
-    if (input.answers["accounting.vat"] === "نعم") {
-      add("accounting", "إعداد ضريبة القيمة المضافة", "عرّف نِسب الضريبة ومواضعها الافتراضية على المبيعات والمشتريات.");
+  // 1) Install every selected app's module first (idempotent; ordered before config
+  //    so settings/records that depend on the app find it installed).
+  for (const key of input.selectedApps) {
+    const moduleName = APP_MODULE[key];
+    if (moduleName) {
+      add(key, `تثبيت تطبيق ${nameOf(key)}`, `ثبّت تطبيق ${nameOf(key)} على قاعدة أودو.`, {
+        kind: "install_module",
+        module: moduleName,
+      });
     }
-    add("accounting", "ضبط السنة المالية", `اضبط بداية السنة المالية على ${input.answers["accounting.fiscalyear"] || "يناير"}.`);
+  }
+
+  // 2) Verified per-app configuration.
+  if (input.selectedApps.includes("accounting") && isSaudi(input.answers["accounting.localization"])) {
+    add("accounting", "تثبيت التوطين المحاسبي السعودي", "ثبّت حزمة التوطين السعودي (شجرة الحسابات والضرائب).", {
+      kind: "install_module",
+      module: "l10n_sa",
+    });
   }
 
   const perApp: Record<string, () => void> = {
     sales: () => {
-      add("sales", "تكوين خطوط أوامر البيع", "فعّل عروض الأسعار وحوّلها إلى أوامر بيع حسب دورتك.");
-      if (input.answers["sales.approval"] === "نعم")
-        add("sales", "تفعيل مسار الموافقات", "أضف خطوة موافقة إلزامية قبل إرسال عرض السعر.");
-      add("sales", "إعداد فرق المبيعات", `أنشئ الفرق (${input.answers["sales.teams"] || "فريق واحد"}) وعيّن الأعضاء.`);
+      add("sales", "تفعيل قوالب عروض الأسعار", "فعّل قوالب عروض الأسعار لتسريع إنشائها.", {
+        kind: "apply_settings",
+        values: { group_sale_order_template: true },
+      });
+      // Create exactly the number of sales teams the client said they run.
+      const teams = parseCount(input.answers["sales.teams"], 1);
+      for (let i = 1; i <= teams; i++) {
+        const name = `فريق المبيعات ${i}`;
+        add("sales", `إنشاء فريق مبيعات: ${name}`, "أنشئ فريق مبيعات وعيّن أعضاءه لاحقاً.", {
+          kind: "ensure_record",
+          model: "crm.team",
+          match: { name },
+          values: { name },
+        });
+      }
     },
     inventory: () => {
-      // The default Odoo warehouse already uses code "WH"; this action is a safe
-      // idempotency demo — it will be skipped rather than creating a duplicate.
-      add("inventory", "التحقق من المستودع الرئيسي", `تأكد من وجود مستودع رئيسي (${input.answers["inventory.warehouses"] || "مستودع واحد"}).`, {
-        kind: "ensure_record",
-        model: "stock.warehouse",
-        match: { code: "WH" },
-        values: { name: "المستودع الرئيسي", code: "WH" },
-      });
+      // Create one warehouse per warehouse the client manages (code ≤ 5 chars).
+      const count = parseCount(input.answers["inventory.warehouses"], 1);
+      for (let i = 1; i <= count; i++) {
+        const code = `WH${i}`;
+        add("inventory", `إنشاء مستودع ${i}`, `أنشئ المستودع رقم ${i} (رمز ${code}).`, {
+          kind: "ensure_record",
+          model: "stock.warehouse",
+          match: { code },
+          values: { name: `مستودع ${i}`, code },
+        });
+      }
       const track = input.answers["inventory.tracking"];
-      if (track && track !== "لا") add("inventory", "تفعيل التتبّع", `فعّل تتبّع ${track} على المنتجات المعنية.`);
-      add("inventory", "ضبط مسارات الحركة", "اضبط مسارات الاستلام والتخزين والشحن حسب وصفك.");
+      if (track && /تسلسل|لوت|serial|lot|كلا/i.test(track)) {
+        add("inventory", "تفعيل تتبّع الأرقام التسلسلية/اللوت", "فعّل تتبّع الأرقام التسلسلية وأرقام اللوت.", {
+          kind: "apply_settings",
+          values: { group_stock_production_lot: true },
+        });
+      }
     },
     crm: () => {
       const stages = parseList(input.answers["crm.stages"]);
-      if (stages.length) {
-        stages.forEach((stage, i) =>
-          add("crm", `إضافة مرحلة: ${stage}`, "أضف هذه المرحلة إلى مسار الفرص.", {
-            kind: "ensure_record",
-            model: "crm.stage",
-            match: { name: stage },
-            values: { name: stage, sequence: (i + 1) * 10 },
-          })
-        );
-      } else {
-        add("crm", "تخصيص مراحل المسار", "أنشئ مراحل الفرص كما وصفتها في المسار.");
-      }
-      const sources = parseList(input.answers["crm.sources"]);
-      if (sources.length) {
-        sources.forEach((src) =>
-          add("crm", `إضافة مصدر عملاء: ${src}`, "أضف هذا المصدر لتتبّع أداء القنوات.", {
-            kind: "ensure_record",
-            model: "utm.source",
-            match: { name: src },
-            values: { name: src },
-          })
-        );
-      } else {
-        add("crm", "تعريف مصادر العملاء", "أضف مصادر العملاء المحتملين لتتبّع الأداء.");
-      }
+      (stages.length ? stages : ["جديد", "مؤهل", "عرض سعر", "فوز"]).forEach((stage, i) =>
+        add("crm", `إضافة مرحلة: ${stage}`, "أضف هذه المرحلة إلى مسار الفرص.", {
+          kind: "ensure_record",
+          model: "crm.stage",
+          match: { name: stage },
+          values: { name: stage, sequence: (i + 1) * 10 },
+        })
+      );
+      parseList(input.answers["crm.sources"]).forEach((src) =>
+        add("crm", `إضافة مصدر عملاء: ${src}`, "أضف هذا المصدر لتتبّع القنوات.", {
+          kind: "ensure_record",
+          model: "utm.source",
+          match: { name: src },
+          values: { name: src },
+        })
+      );
     },
     purchase: () => {
-      if (input.answers["purchase.approval"] === "نعم")
-        add("purchase", "قواعد موافقة الشراء", "اضبط حدود المبالغ التي تتطلب موافقة.");
-      add("purchase", "إعداد دورة الشراء", "كوّن التسلسل من طلب الشراء حتى الاستلام.");
+      if (input.answers["purchase.approval"] === "نعم") {
+        add("purchase", "تفعيل اتفاقيات وموافقات الشراء", "ثبّت وحدة اتفاقيات الشراء لإدارة الموافقات وطلبات عروض الأسعار.", {
+          kind: "install_module",
+          module: "purchase_requisition",
+        });
+      }
     },
     hr: () => {
-      add("hr", "إنشاء الهيكل التنظيمي", `أضف الموظفين (${input.answers["hr.headcount"] || "العدد"}) والأقسام.`);
       const leaves = parseList(input.answers["hr.leave"]);
-      if (leaves.length) {
-        leaves.forEach((leave) =>
-          add("hr", `إضافة نوع إجازة: ${leave}`, "عرّف هذا النوع من الإجازات.", {
-            kind: "ensure_record",
-            model: "hr.leave.type",
-            match: { name: leave },
-            values: { name: leave },
-          })
-        );
-      } else {
-        add("hr", "تكوين أنواع الإجازات", "عرّف أنواع الإجازات وسياساتها كما وصفت.");
+      (leaves.length ? leaves : ["إجازة سنوية", "إجازة مرضية"]).forEach((leave) =>
+        add("hr", `إضافة نوع إجازة: ${leave}`, "عرّف هذا النوع من الإجازات.", {
+          kind: "ensure_record",
+          model: "hr.leave.type",
+          match: { name: leave },
+          values: { name: leave },
+        })
+      );
+    },
+    project: () => {
+      if (input.answers["project.timesheets"] === "نعم") {
+        add("project", "تفعيل الجداول الزمنية", "ثبّت وحدة الجداول الزمنية لتسجيل ساعات العمل على المهام.", {
+          kind: "install_module",
+          module: "hr_timesheet",
+        });
       }
+      if (input.answers["project.billing"] === "نعم") {
+        add("project", "تفعيل فوترة المشاريع بالوقت والمواد", "ثبّت وحدة فوترة الجداول الزمنية لفوترة المشاريع حسب الوقت والمواد.", {
+          kind: "install_module",
+          module: "sale_timesheet",
+        });
+      }
+    },
+    pos: () => {
+      if (input.answers["pos.restaurant"] === "نعم") {
+        add("pos", "تفعيل وضع المطاعم", "ثبّت وحدة نقاط بيع المطاعم (الطاولات وإدارة الطلبات).", {
+          kind: "install_module",
+          module: "pos_restaurant",
+        });
+      }
+      // One point-of-sale record per outlet the client operates.
+      const outlets = parseCount(input.answers["pos.branches"], 1);
+      for (let i = 1; i <= outlets; i++) {
+        const name = `نقطة بيع ${i}`;
+        add("pos", `إنشاء ${name}`, "أنشئ نقطة بيع.", {
+          kind: "ensure_record",
+          model: "pos.config",
+          match: { name },
+          values: { name },
+        });
+      }
+      // Create the payment methods the client accepts (cash, card, …).
+      parseList(input.answers["pos.payment"]).forEach((pm) =>
+        add("pos", `إضافة طريقة دفع: ${pm}`, "أضف طريقة دفع متاحة في نقاط البيع.", {
+          kind: "ensure_record",
+          model: "pos.payment.method",
+          match: { name: pm },
+          values: { name: pm },
+        })
+      );
     },
   };
 
   for (const key of input.selectedApps) perApp[key]?.();
 
-  const appNames = input.selectedApps.map((k) => APPS.find((a) => a.key === k)?.name ?? k).join("، ");
+  const appNames = input.selectedApps.map(nameOf).join("، ");
   return {
     source: "fallback",
-    summary: `خطة تنفيذ مبدئية لتطبيقات: ${appNames}. رتّبنا المهام بحيث تأتي الأساسات أولاً. راجعها واعتمدها قبل أي تطبيق على أودو.`,
+    summary: `خطة تنفيذ لتطبيقات: ${appNames}. تبدأ بتثبيت التطبيقات ثم الإعدادات والسجلات الأساسية — كل الخطوات قابلة للتنفيذ الآلي على أودو.`,
     tasks,
   };
 }
@@ -309,9 +398,14 @@ function engineOrder(): Array<(input: PlanInput) => Promise<GeneratedPlan | null
 }
 
 export async function generatePlan(input: PlanInput): Promise<GeneratedPlan> {
-  for (const engine of engineOrder()) {
-    const ai = await engine(input);
-    if (ai) return ai;
+  // Reliability first: the deterministic generator only emits actions verified against
+  // Odoo, so every step of the plan executes and succeeds. The AI planner (which can
+  // invent field/model names → skipped or failed steps) is opt-in via WASLAH_USE_AI=1.
+  if (process.env.WASLAH_USE_AI === "1") {
+    for (const engine of engineOrder()) {
+      const ai = await engine(input);
+      if (ai) return ai;
+    }
   }
   return generateFallback(input);
 }

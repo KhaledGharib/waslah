@@ -2,19 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { auth } from "@/auth";
 import { db } from "@/lib/db";
-import PlanTasks from "@/components/PlanTasks";
-
-type Action = { kind: string; [k: string]: unknown };
-type ExecResult = { status: "applied" | "skipped" | "failed" | "preview"; message: string; detail?: string };
-type Task = {
-  id: string;
-  app: string;
-  title: string;
-  detail: string;
-  done: boolean;
-  action?: Action;
-  result?: ExecResult;
-};
+import PlanTasks, { type Task } from "@/components/PlanTasks";
+import VerifyReport from "@/components/VerifyReport";
 
 export default async function ProjectPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -29,7 +18,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
 
   return (
     <main className="board-bg min-h-screen">
-      <header className="mx-auto flex max-w-3xl items-center justify-between px-6 py-5">
+      <header className="mx-auto flex max-w-5xl items-center justify-between px-6 py-5">
         <Link href="/dashboard" className="flex items-center gap-2 no-underline">
           <span className="mono text-mint text-sm">◇</span>
           <span className="display text-xl text-paper">وَصلة</span>
@@ -37,7 +26,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
         <Link href="/dashboard" className="btn btn-ghost">اللوحة</Link>
       </header>
 
-      <section className="mx-auto max-w-3xl px-6 pb-16">
+      <section className="mx-auto max-w-5xl px-6 pb-16">
         <div className="mb-6">
           <p className="eyebrow mb-2">
             {project.odooVersion ? `Odoo ${project.odooVersion}` : "مشروع"}
@@ -63,6 +52,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
               <p className="leading-relaxed">{project.plan.summary}</p>
             </div>
             <PlanTasks projectId={project.id} initial={tasks} />
+            <VerifyReport projectId={project.id} />
           </>
         )}
       </section>

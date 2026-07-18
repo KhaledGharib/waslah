@@ -6,7 +6,7 @@ import { APPS } from "@/lib/apps";
 type ExecStatus = "applied" | "skipped" | "failed" | "preview";
 type ExecResult = { status: ExecStatus; message: string; detail?: string };
 type Action = { kind: string; [k: string]: unknown };
-type Task = {
+export type Task = {
   id: string;
   app: string;
   title: string;
@@ -107,11 +107,6 @@ export default function PlanTasks({ projectId, initial }: { projectId: string; i
   ).length;
   const failedCount = executable.filter((t) => t.result?.status === "failed").length;
 
-  const groups = tasks.reduce<Record<string, Task[]>>((acc, t) => {
-    (acc[t.app] ??= []).push(t);
-    return acc;
-  }, {});
-
   return (
     <div>
       <div className="mb-6 flex items-center gap-4">
@@ -121,16 +116,21 @@ export default function PlanTasks({ projectId, initial }: { projectId: string; i
         <span className="mono text-sm text-muted">{done}/{tasks.length} · {pct}%</span>
       </div>
 
-      {/* Batch execution control bar */}
-      {executable.length > 0 && (
-        <div className="card mb-6 p-4">
+      {/* Batch execution control bar — always visible so it's clear how the plan runs. */}
+      <div className="card mb-6 p-4">
+        {executable.length === 0 ? (
+          <p className="text-sm text-muted">
+            هذه الخطة تتضمّن خطوات إعداد يدوية فقط — نفّذها في أودو ثم علّم عليها هنا لمتابعة التقدّم.
+          </p>
+        ) : (
+          <>
           {phase === "idle" && (
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-muted">
-                {executable.length} مهمة قابلة للتنفيذ على أودو. عاين الخطة أولاً دون أي تغيير.
+                {executable.length} من {tasks.length} مهمة ستُنفَّذ آلياً على أودو — نبدأ بمعاينة دون أي تغيير، ثم تؤكد.
               </p>
               <button type="button" className="btn btn-signal" onClick={previewAll}>
-                معاينة الخطة
+                ▶ ابدأ التنفيذ
               </button>
             </div>
           )}
@@ -143,16 +143,13 @@ export default function PlanTasks({ projectId, initial }: { projectId: string; i
 
           {phase === "previewed" && (
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-sm">
-                المعاينة جاهزة: {willChange} إجراء سيُطبَّق، والباقي موجود مسبقاً.{" "}
-                <span className="text-muted">لن يتم أي تغيير حتى تؤكد.</span>
-              </p>
+              <p className="text-sm text-muted">{willChange} إجراء سيُطبَّق، والباقي موجود مسبقاً.</p>
               <div className="flex gap-2">
                 <button type="button" className="btn btn-ghost" onClick={() => { setPreview({}); setPhase("idle"); }}>
                   إلغاء
                 </button>
                 <button type="button" className="btn btn-signal" onClick={runAll}>
-                  تأكيد وبدء التنفيذ
+                  تأكيد التنفيذ
                 </button>
               </div>
             </div>
@@ -177,73 +174,73 @@ export default function PlanTasks({ projectId, initial }: { projectId: string; i
               )}
             </div>
           )}
-        </div>
-      )}
+          </>
+        )}
+      </div>
 
-      <div className="space-y-6">
-        {Object.entries(groups).map(([app, list]) => (
-          <div key={app}>
-            <h3 className="eyebrow mb-3">{appName(app)}</h3>
-            <div className="space-y-2">
-              {list.map((t) => {
-                const pv = preview[t.id];
-                const isCurrent = current === t.id;
-                return (
-                  <div
-                    key={t.id}
-                    className="card p-4"
-                    style={{
-                      opacity: t.done ? 0.75 : 1,
-                      outline: isCurrent ? "1px solid #6fd6b6" : "none",
-                    }}
+      {/* One flat grid of all tasks — the app is a tag on each card. Grouping by app
+          made a section per app, which collapses to lonely single-card rows when the
+          AI produces one task per app. */}
+      <div className="grid gap-2 sm:grid-cols-2">
+        {tasks.map((t) => {
+          const pv = preview[t.id];
+          const isCurrent = current === t.id;
+          return (
+            <div
+              key={t.id}
+              className="card p-4"
+              style={{
+                opacity: t.done ? 0.75 : 1,
+                outline: isCurrent ? "1px solid #6fd6b6" : "none",
+              }}
+            >
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <span className="eyebrow">{appName(t.app)}</span>
+                <span className="flex items-center gap-2">
+                  {t.action ? (
+                    <span className="mono rounded bg-line px-1.5 py-0.5 text-[10px] text-muted">
+                      قابل للتنفيذ
+                    </span>
+                  ) : null}
+                  {isCurrent ? (
+                    <span className="mono text-[10px]" style={{ color: "#6fd6b6" }}>
+                      …جارٍ
+                    </span>
+                  ) : null}
+                </span>
+              </div>
+              <div className="flex items-start gap-3">
+                <input
+                  type="checkbox"
+                  checked={t.done}
+                  // Manual tasks are toggled by hand; executable ones are driven by the runner.
+                  disabled={!!t.action}
+                  onChange={(e) => toggle(t.id, e.target.checked)}
+                  className="mt-1 h-5 w-5 shrink-0 accent-[#6fd6b6]"
+                />
+                <div className="min-w-0 flex-1">
+                  <span
+                    className="font-semibold"
+                    style={{ textDecoration: t.done ? "line-through" : "none" }}
                   >
-                    <div className="flex items-start gap-3">
-                      <input
-                        type="checkbox"
-                        checked={t.done}
-                        // Manual tasks are toggled by hand; executable ones are driven by the runner.
-                        disabled={!!t.action}
-                        onChange={(e) => toggle(t.id, e.target.checked)}
-                        className="mt-1 h-5 w-5 shrink-0 accent-[#6fd6b6]"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className="font-semibold"
-                            style={{ textDecoration: t.done ? "line-through" : "none" }}
-                          >
-                            {t.title}
-                          </span>
-                          {t.action ? (
-                            <span className="mono rounded bg-line px-1.5 py-0.5 text-[10px] text-muted">
-                              قابل للتنفيذ
-                            </span>
-                          ) : null}
-                          {isCurrent ? (
-                            <span className="mono text-[10px]" style={{ color: "#6fd6b6" }}>
-                              …جارٍ
-                            </span>
-                          ) : null}
-                        </div>
-                        <p className="mt-1 text-sm text-muted">{t.detail}</p>
+                    {t.title}
+                  </span>
+                  <p className="mt-1 text-sm text-muted">{t.detail}</p>
 
-                        {t.result ? (
-                          <p className="mt-2 text-sm" style={{ color: STATUS_STYLE[t.result.status].color }}>
-                            {STATUS_STYLE[t.result.status].label} — {t.result.message}
-                          </p>
-                        ) : pv ? (
-                          <p className="mt-2 text-sm" style={{ color: STATUS_STYLE[pv.status].color }}>
-                            {STATUS_STYLE[pv.status].label} — {pv.message}
-                          </p>
-                        ) : null}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+                  {t.result ? (
+                    <p className="mt-2 text-sm" style={{ color: STATUS_STYLE[t.result.status].color }}>
+                      {STATUS_STYLE[t.result.status].label} — {t.result.message}
+                    </p>
+                  ) : pv ? (
+                    <p className="mt-2 text-sm" style={{ color: STATUS_STYLE[pv.status].color }}>
+                      {STATUS_STYLE[pv.status].label} — {pv.message}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

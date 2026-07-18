@@ -4,18 +4,8 @@ import { useState, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { APPS } from "@/lib/apps";
-import PlanTasks from "@/components/PlanTasks";
 
-type PlanTaskData = {
-  id: string;
-  app: string;
-  title: string;
-  detail: string;
-  done: boolean;
-  action?: { kind: string; [k: string]: unknown };
-};
-
-const STEP_LABELS = ["الربط", "التطبيقات", "الأسئلة", "تنفيذ الخطة"];
+const STEP_LABELS = ["الربط", "التطبيقات", "الأسئلة"];
 
 function Stepper({ step }: { step: number }) {
   return (
@@ -64,9 +54,6 @@ function Wizard() {
 
   // Step 3 — answers
   const [answers, setAnswers] = useState<Record<string, string>>({});
-
-  // Step 4 — the generated plan, executed inline.
-  const [plan, setPlan] = useState<{ summary: string; tasks: PlanTaskData[] } | null>(null);
 
   const selectedApps = APPS.filter((a) => selected.includes(a.key));
 
@@ -123,9 +110,9 @@ function Wizard() {
       setError(data.error || "تعذّر توليد الخطة.");
       return;
     }
-    // Keep the plan in state and move to the execution step (no redirect).
-    setPlan({ summary: data.summary ?? "", tasks: data.tasks ?? [] });
-    setStep(3);
+    // Plan generated — hand off to the project page, the single place to
+    // preview and execute it.
+    router.push(`/projects/${projectId}`);
   }
 
   if (!projectId) {
@@ -140,7 +127,7 @@ function Wizard() {
   }
 
   return (
-    <div className="card p-6 md:p-8">
+    <div className="card mx-auto max-w-3xl p-6 md:p-8">
       <Stepper step={step} />
 
       {/* Step 1 — connect */}
@@ -210,21 +197,20 @@ function Wizard() {
           <p className="mb-6 text-sm text-muted">
             {version ? `تم الاتصال بأودو ${version}. ` : ""}اختر ما تريد تنفيذه.
           </p>
-          <div className="grid gap-3 md:grid-cols-2">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
             {APPS.map((app) => {
               const on = selected.includes(app.key);
               return (
                 <button
                   key={app.key}
                   onClick={() => toggleApp(app.key)}
-                  className="card p-4 text-right transition"
+                  className="card flex flex-col items-center gap-3 p-5 transition"
                   style={{ borderColor: on ? "#6fd6b6" : "#1c3a42", background: on ? "rgba(111,214,182,0.06)" : "#0f2a32" }}
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="display text-lg text-paper">{app.name}</span>
-                    <span className="mono text-sm" style={{ color: on ? "#6fd6b6" : "#93aeb0" }}>{on ? "✓" : "+"}</span>
-                  </div>
-                  <p className="mt-1 text-sm text-muted">{app.tagline}</p>
+                  {/* Official Odoo app icon (copied from the odoo19 addons tree). */}
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={`/icons/${app.key}.svg`} alt="" className="h-12 w-12" />
+                  <span className="display text-lg text-paper">{app.name}</span>
                 </button>
               );
             })}
@@ -264,6 +250,8 @@ function Wizard() {
                           <option value="نعم">نعم</option>
                           <option value="لا">لا</option>
                         </select>
+                      ) : q.type === "number" ? (
+                        <input id={q.id} type="number" inputMode="numeric" min={0} className="field" placeholder={q.placeholder} value={answers[q.id] ?? ""} onChange={(e) => setAnswers({ ...answers, [q.id]: e.target.value })} />
                       ) : (
                         <input id={q.id} className="field" placeholder={q.placeholder} value={answers[q.id] ?? ""} onChange={(e) => setAnswers({ ...answers, [q.id]: e.target.value })} />
                       )}
@@ -277,35 +265,8 @@ function Wizard() {
           <div className="mt-6 flex justify-between">
             <button className="btn btn-ghost" onClick={() => setStep(1)}>رجوع</button>
             <button className="btn btn-signal" disabled={busy} onClick={generate}>
-              {busy ? "جارٍ توليد الخطة…" : "ولّد الخطة"}
+              {busy ? "جارٍ توليد الخطة…" : "ولّد الخطة وافتح المشروع"}
             </button>
-          </div>
-        </div>
-      )}
-
-      {/* Step 4 — execute the plan */}
-      {step === 3 && plan && (
-        <div>
-          <h2 className="display mb-1 text-2xl">تنفيذ الخطة</h2>
-          <p className="mb-6 text-sm text-muted">
-            عاين الخطة أولاً، ثم أكّد لتُطبَّق مهمة تلو الأخرى على أودو.
-          </p>
-          <div className="card mb-6 p-5">
-            <div className="mono mb-2 text-xs text-muted">ملخص الخطة</div>
-            <p className="leading-relaxed">{plan.summary}</p>
-          </div>
-
-          <PlanTasks projectId={projectId} initial={plan.tasks} />
-
-          <div className="mt-8 flex justify-between border-t border-line pt-6">
-            <button className="btn btn-ghost" onClick={() => setStep(2)}>رجوع للأسئلة</button>
-            <Link
-              href={`/projects/${projectId}`}
-              className="btn btn-signal"
-              onClick={() => router.refresh()}
-            >
-              إنهاء والانتقال للمشروع
-            </Link>
           </div>
         </div>
       )}
@@ -317,8 +278,10 @@ export default function NewProjectPage() {
   return (
     <main className="board-bg min-h-screen">
       <header className="mx-auto flex max-w-3xl items-center gap-2 px-6 py-5">
-        <span className="mono text-mint text-sm">◇</span>
-        <span className="display text-xl">وَصلة</span>
+        <Link href="/dashboard" className="flex items-center gap-2 no-underline">
+          <span className="mono text-mint text-sm">◇</span>
+          <span className="display text-xl text-paper">وَصلة</span>
+        </Link>
       </header>
       <section className="mx-auto max-w-3xl px-6 pb-16">
         <Suspense>

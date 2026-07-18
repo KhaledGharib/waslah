@@ -4,7 +4,7 @@
 export type Question = {
   id: string;
   label: string; // Arabic prompt shown to the user
-  type: "text" | "textarea" | "select" | "boolean";
+  type: "text" | "number" | "textarea" | "select" | "boolean";
   options?: string[];
   placeholder?: string;
 };
@@ -36,8 +36,8 @@ export const APPS: OdooApp[] = [
       {
         id: "sales.teams",
         label: "كم عدد فرق المبيعات؟",
-        type: "select",
-        options: ["فريق واحد", "2 – 3 فرق", "أكثر من 3"],
+        type: "number",
+        placeholder: "مثال: 2",
       },
     ],
   },
@@ -49,8 +49,8 @@ export const APPS: OdooApp[] = [
       {
         id: "inventory.warehouses",
         label: "كم مستودعاً تديره؟",
-        type: "select",
-        options: ["مستودع واحد", "2 – 5", "أكثر من 5"],
+        type: "number",
+        placeholder: "مثال: 3",
       },
       {
         id: "inventory.tracking",
@@ -133,13 +133,139 @@ export const APPS: OdooApp[] = [
       {
         id: "hr.headcount",
         label: "كم عدد الموظفين؟",
-        type: "text",
+        type: "number",
         placeholder: "مثال: 45",
       },
       {
         id: "hr.leave",
         label: "صف أنواع الإجازات وسياساتها.",
         type: "textarea",
+      },
+    ],
+  },
+  {
+    key: "project",
+    name: "المشاريع",
+    tagline: "المهام والتخطيط والمتابعة",
+    questions: [
+      {
+        id: "project.types",
+        label: "ما أنواع المشاريع التي تديرها؟",
+        type: "textarea",
+        placeholder: "مثال: مشاريع مقاولات، عقود صيانة، مشاريع داخلية",
+      },
+      {
+        id: "project.billing",
+        label: "هل تُفوتر المشاريع حسب الوقت والمواد؟",
+        type: "boolean",
+      },
+      {
+        id: "project.timesheets",
+        label: "هل يسجّل الفريق ساعات العمل على المهام؟",
+        type: "boolean",
+      },
+    ],
+  },
+  {
+    key: "manufacturing",
+    name: "التصنيع",
+    tagline: "أوامر التصنيع وقوائم المكونات",
+    questions: [
+      {
+        id: "manufacturing.type",
+        label: "ما نوع التصنيع لديك؟",
+        type: "select",
+        options: ["تجميع بسيط", "تصنيع متعدد المراحل", "تصنيع حسب الطلب"],
+      },
+      {
+        id: "manufacturing.bom",
+        label: "كم منتجاً له قائمة مكونات (BOM)؟",
+        type: "number",
+        placeholder: "مثال: 20",
+      },
+      {
+        id: "manufacturing.workcenters",
+        label: "هل تستخدم مراكز عمل ومسارات تصنيع؟",
+        type: "boolean",
+      },
+    ],
+  },
+  {
+    key: "pos",
+    name: "نقاط البيع",
+    tagline: "الكاشير والفروع",
+    questions: [
+      {
+        id: "pos.branches",
+        label: "كم نقطة بيع لديك؟",
+        type: "number",
+        placeholder: "مثال: 3",
+      },
+      {
+        id: "pos.payment",
+        label: "ما طرق الدفع المقبولة؟",
+        type: "text",
+        placeholder: "مثال: نقد، بطاقات، مدى",
+      },
+      {
+        id: "pos.restaurant",
+        label: "هل نشاطك مطعم أو مقهى؟",
+        type: "boolean",
+      },
+    ],
+  },
+  {
+    key: "website",
+    name: "الموقع الإلكتروني",
+    tagline: "الموقع والمتجر الإلكتروني",
+    questions: [
+      {
+        id: "website.purpose",
+        label: "ما هدف الموقع؟",
+        type: "select",
+        options: ["موقع تعريفي", "متجر إلكتروني", "حجوزات ومواعيد"],
+      },
+      {
+        id: "website.languages",
+        label: "ما لغات الموقع؟",
+        type: "text",
+        placeholder: "مثال: العربية والإنجليزية",
+      },
+    ],
+  },
+  {
+    key: "expenses",
+    name: "المصروفات",
+    tagline: "مصروفات الموظفين والموافقات",
+    questions: [
+      {
+        id: "expenses.approval",
+        label: "هل تتطلب المصروفات موافقة المدير؟",
+        type: "boolean",
+      },
+      {
+        id: "expenses.categories",
+        label: "ما أبرز فئات المصروفات؟",
+        type: "text",
+        placeholder: "مثال: تنقّل، ضيافة، أدوات",
+      },
+    ],
+  },
+  {
+    key: "fleet",
+    name: "الأسطول",
+    tagline: "المركبات والسائقون والصيانة",
+    questions: [
+      {
+        id: "fleet.vehicles",
+        label: "كم مركبة في أسطولك؟",
+        type: "number",
+        placeholder: "مثال: 12",
+      },
+      {
+        id: "fleet.maintenance",
+        label: "هل تريد تتبّع الصيانة الدورية للمركبات؟",
+        type: "boolean",
       },
     ],
   },

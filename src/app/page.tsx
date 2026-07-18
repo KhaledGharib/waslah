@@ -47,10 +47,10 @@ export default function LandingPage() {
     <main className="board-bg min-h-screen">
       {/* nav */}
       <header className="mx-auto flex max-w-6xl items-center justify-between px-6 py-5">
-        <div className="flex items-center gap-2">
+        <Link href="/" className="flex items-center gap-2 no-underline">
           <span className="mono text-mint text-sm">◇</span>
-          <span className="display text-xl">وَصلة</span>
-        </div>
+          <span className="display text-xl text-paper">وَصلة</span>
+        </Link>
         <nav className="flex items-center gap-3">
           <Link href="/login" className="btn btn-ghost">
             تسجيل الدخول
