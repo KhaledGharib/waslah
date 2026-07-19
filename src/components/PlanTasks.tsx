@@ -16,7 +16,7 @@ export type Task = {
   result?: ExecResult;
 };
 
-type Phase = "idle" | "previewing" | "previewed" | "running" | "done";
+type Phase = "idle" | "running" | "done";
 
 function appName(key: string) {
   return APPS.find((a) => a.key === key)?.name ?? key;
@@ -31,7 +31,6 @@ const STATUS_STYLE: Record<ExecStatus, { label: string; color: string }> = {
 
 export default function PlanTasks({ projectId, initial }: { projectId: string; initial: Task[] }) {
   const [tasks, setTasks] = useState<Task[]>(initial);
-  const [preview, setPreview] = useState<Record<string, ExecResult>>({});
   const [phase, setPhase] = useState<Phase>("idle");
   const [current, setCurrent] = useState<string | null>(null); // task being applied now
 
@@ -48,13 +47,14 @@ export default function PlanTasks({ projectId, initial }: { projectId: string; i
     });
   }
 
-  // One call to the execute endpoint. Returns the result (or a synthetic failure).
-  async function callExecute(taskId: string, dryRun: boolean): Promise<ExecResult> {
+  // One call to the execute endpoint — applies the task's action. Returns the result
+  // (or a synthetic failure).
+  async function callExecute(taskId: string): Promise<ExecResult> {
     try {
       const res = await fetch(`/api/projects/${projectId}/execute`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ taskId, dryRun }),
+        body: JSON.stringify({ taskId, dryRun: false }),
       });
       const data = (await res.json()) as { result?: ExecResult; error?: string };
       return data.result ?? { status: "failed", message: data.error ?? "فشل غير متوقع." };
@@ -63,25 +63,12 @@ export default function PlanTasks({ projectId, initial }: { projectId: string; i
     }
   }
 
-  // Step 1 — dry-run every executable task and show what it would do. No writes.
-  async function previewAll() {
-    setPhase("previewing");
-    const acc: Record<string, ExecResult> = {};
-    for (const t of executable) {
-      setCurrent(t.id);
-      acc[t.id] = await callExecute(t.id, true);
-      setPreview({ ...acc });
-    }
-    setCurrent(null);
-    setPhase("previewed");
-  }
-
-  // Step 2 — after confirmation, apply the tasks one by one, in order.
+  // Apply the plan: run each executable task one by one, in order, writing to Odoo.
   async function runAll() {
     setPhase("running");
     for (const t of executable) {
       setCurrent(t.id);
-      const result = await callExecute(t.id, false);
+      const result = await callExecute(t.id);
       setTasks((prev) =>
         prev.map((x) =>
           x.id === t.id
@@ -89,19 +76,12 @@ export default function PlanTasks({ projectId, initial }: { projectId: string; i
             : x
         )
       );
-      // Clear the transient preview for this task now that it has a real result.
-      setPreview((p) => {
-        const { [t.id]: _removed, ...rest } = p;
-        return rest;
-      });
     }
     setCurrent(null);
     setPhase("done");
   }
 
-  const busy = phase === "previewing" || phase === "running";
-  const previewCount = Object.keys(preview).length;
-  const willChange = Object.values(preview).filter((r) => r.status === "preview").length;
+  const busy = phase === "running";
   const appliedCount = executable.filter(
     (t) => t.result?.status === "applied" || t.result?.status === "skipped"
   ).length;
@@ -127,31 +107,11 @@ export default function PlanTasks({ projectId, initial }: { projectId: string; i
           {phase === "idle" && (
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-muted">
-                {executable.length} من {tasks.length} مهمة ستُنفَّذ آلياً على أودو — نبدأ بمعاينة دون أي تغيير، ثم تؤكد.
+                {executable.length} من {tasks.length} مهمة ستُنفَّذ آلياً على أودو مباشرةً.
               </p>
-              <button type="button" className="btn btn-signal" onClick={previewAll}>
-                ▶ ابدأ التنفيذ
+              <button type="button" className="btn btn-signal" onClick={runAll}>
+                ▶ تنفيذ الخطة
               </button>
-            </div>
-          )}
-
-          {phase === "previewing" && (
-            <p className="text-sm text-muted">
-              جارٍ المعاينة… ({previewCount}/{executable.length})
-            </p>
-          )}
-
-          {phase === "previewed" && (
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-sm text-muted">{willChange} إجراء سيُطبَّق، والباقي موجود مسبقاً.</p>
-              <div className="flex gap-2">
-                <button type="button" className="btn btn-ghost" onClick={() => { setPreview({}); setPhase("idle"); }}>
-                  إلغاء
-                </button>
-                <button type="button" className="btn btn-signal" onClick={runAll}>
-                  تأكيد التنفيذ
-                </button>
-              </div>
             </div>
           )}
 
@@ -168,8 +128,8 @@ export default function PlanTasks({ projectId, initial }: { projectId: string; i
                 {failedCount > 0 && <>، <span style={{ color: "#e06c6c" }}>{failedCount} فاشلة</span></>}.
               </p>
               {failedCount > 0 && (
-                <button type="button" className="btn btn-ghost" onClick={previewAll} disabled={busy}>
-                  إعادة المعاينة
+                <button type="button" className="btn btn-ghost" onClick={runAll} disabled={busy}>
+                  إعادة المحاولة
                 </button>
               )}
             </div>
@@ -183,7 +143,6 @@ export default function PlanTasks({ projectId, initial }: { projectId: string; i
           AI produces one task per app. */}
       <div className="grid gap-2 sm:grid-cols-2">
         {tasks.map((t) => {
-          const pv = preview[t.id];
           const isCurrent = current === t.id;
           return (
             <div
@@ -230,10 +189,6 @@ export default function PlanTasks({ projectId, initial }: { projectId: string; i
                   {t.result ? (
                     <p className="mt-2 text-sm" style={{ color: STATUS_STYLE[t.result.status].color }}>
                       {STATUS_STYLE[t.result.status].label} — {t.result.message}
-                    </p>
-                  ) : pv ? (
-                    <p className="mt-2 text-sm" style={{ color: STATUS_STYLE[pv.status].color }}>
-                      {STATUS_STYLE[pv.status].label} — {pv.message}
                     </p>
                   ) : null}
                 </div>
